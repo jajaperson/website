@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@wooorm/starry-night/style/both";
 @import "./styles/prose.css";
+@import "./styles/pele.css";
 
 @theme {
 	--color-secondary: #3478fa;

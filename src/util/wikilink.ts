@@ -19,7 +19,7 @@ import type { Plugin } from "unified";
 import { unified } from "unified";
 
 import type { PreprocessedFile } from "../emitters.js";
-import { resolveSlugToFile, splitAnchor } from "./path.js";
+import { FullSlug, resolveSlugToFile, splitAnchor } from "./path.js";
 
 // ^\|([^\n])+\|\n(\|) -> matches the header row
 // ( ?:?-{3,}:? ?\|)+  -> matches the header row separator
@@ -38,6 +38,46 @@ export function wikilinkParse(): Plugin {
 	};
 }
 
+interface ResolvedInternalLink {
+	resolved: true;
+	href: string;
+	pf: PreprocessedFile;
+	rawAnchor: string;
+	anchor: string;
+	trueAnchor: string;
+	isToBlock: boolean;
+}
+
+interface UnresolvedInternalLink {
+	resolved: false;
+	href: string;
+	rawAnchor: string;
+	anchor: string;
+	trueAnchor: string;
+	isToBlock: boolean;
+}
+
+export function resolveInternalLink(
+	destination: string,
+	current: PreprocessedFile,
+	all: PreprocessedFile[],
+): ResolvedInternalLink | UnresolvedInternalLink {
+	const curSlug = current.slug;
+
+	const [target, anchor, rawAnchor] = splitAnchor(destination);
+	const isToBlock = typeof rawAnchor === "string" && rawAnchor.startsWith("^");
+	// bodge
+	const trueAnchor = isToBlock ? "#" + rawAnchor : anchor;
+
+	const pf = target ? resolveSlugToFile(target, all) : current;
+	if (pf) {
+		const href = target ? relative(dirname(curSlug), pf.slug) + trueAnchor : trueAnchor;
+		return { resolved: true, href, pf, rawAnchor, anchor, trueAnchor, isToBlock };
+	} else {
+		return { resolved: false, href: destination, rawAnchor, anchor, trueAnchor, isToBlock };
+	}
+}
+
 export function wikilinkHandlers(all: PreprocessedFile[]): Handlers {
 	const mathLinkPipeline = unified().use(remarkParse).use(remarkMath);
 
@@ -51,26 +91,20 @@ export function wikilinkHandlers(all: PreprocessedFile[]): Handlers {
 	function handleWikilink(alias: boolean): Handler {
 		return function (state, node: Wikilink | AliasWikilink) {
 			const current = state.options.file?.data.file;
-			assert(current, "expected ProcessedFile in data");
-			const curSlug = current.slug;
+			assert(current, "expected PrepocessedFile in data");
 
 			if (!isAbsoluteUrl(node.destination)) {
-				const [target, anchor, rawAnchor] = splitAnchor(node.destination);
-				const isToBlock = typeof rawAnchor === "string" && rawAnchor.startsWith("^");
-				// bodge
-				const trueAnchor = isToBlock ? "#" + rawAnchor : anchor;
-
-				const pf = target ? resolveSlugToFile(target, all) : state.options.file?.data.file;
-				if (pf) {
-					const resolved = target ? relative(dirname(curSlug), pf.slug) + trueAnchor : trueAnchor;
+				const link = resolveInternalLink(node.destination, current, all);
+				if (link.resolved) {
+					const { href, pf, rawAnchor, isToBlock } = link;
 					if (alias) {
-						return h("a", { href: resolved }, state.all(node));
+						return h("a", { href }, state.all(node));
 					} else {
 						if (pf.data) {
 							if (rawAnchor === "" && typeof pf.data.mathLink === "string") {
 								return h(
 									"a",
-									{ href: resolved },
+									{ href },
 									state.all(mathLinkPipeline.parse(pf.data.mathLink).children[0]),
 								);
 							} else if (isToBlock) {
@@ -81,7 +115,7 @@ export function wikilinkHandlers(all: PreprocessedFile[]): Handlers {
 								) {
 									return h(
 										"a",
-										{ href: resolved },
+										{ href },
 										state.all(
 											mathLinkPipeline.parse(pf.data["mathLink-blocks"][blockId]).children[0],
 										),
@@ -91,13 +125,13 @@ export function wikilinkHandlers(all: PreprocessedFile[]): Handlers {
 						}
 
 						// Fallback for non-broken, non-aliased links
-						return h("a", { href: resolved }, rawAnchor || node.destination);
+						return h("a", { href }, rawAnchor || node.destination);
 					}
 				} else {
 					return h(
 						"a",
 						{ href: node.destination, class: "broken" },
-						alias ? state.all(node) : rawAnchor || node.destination,
+						alias ? state.all(node) : link.rawAnchor || link.href,
 					);
 				}
 			} else {

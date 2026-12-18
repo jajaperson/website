@@ -18,7 +18,7 @@ import { PreprocessedFile } from "../emitters.js";
 import { calloutHandlers, calloutParse } from "./callout.js";
 import { hashtagHandlers, hashtagParse } from "./hashtag.js";
 import { Macros } from "./loadPreamble.js";
-import { mermaidVisit } from "./mermaid.js";
+import { pelePlugin } from "./pele.js";
 import { wikilinkHandlers, wikilinkParse } from "./wikilink.js";
 
 export function createMdProcessor(): Processor<MdRoot, MdRoot, MdRoot> {
@@ -63,6 +63,6 @@ export function createHtmlProcessor(
 			grammars: allGrammars,
 			plainText: ["mermaid", "dataview", "BlooP", "FlooP"],
 		})
-		.use(mermaidVisit())
+		.use(pelePlugin(all))
 		.use(rehypeRaw);
 }
